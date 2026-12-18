@@ -31,7 +31,7 @@
 
   <script>
     // Set to the URL of a Worker running worker.js (the dummy-secret verifier).
-    const WORKER_URL = "https://YOUR-WORKER.workers.dev";
+    const WORKER_URL = "https://turnstile-verify-test.sirbobgnarly.workers.dev";
     const KEYS = { interactive: "3x00000000000000000000FF", pass: "1x00000000000000000000AA", fail: "2x00000000000000000000AB" };
     const param = new URLSearchParams(location.search).get("key");
     const condition = KEYS[param] ? param : "interactive";
