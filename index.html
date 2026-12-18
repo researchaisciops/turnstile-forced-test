@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turnstile test page</title>
+<!-- Cloudflare's documented TEST keys: developers.cloudflare.com/turnstile/troubleshooting/testing/
+     Default key 3x00000000000000000000FF forces an interactive challenge and does no bot detection.
+     ?key=pass  -> 1x00000000000000000000AA (always passes, no interaction needed)  [control]
+     ?key=fail  -> 2x00000000000000000000AB (always fails)                          [error handling]
+     Page wording is kept identical to the earlier page on purpose: it is part of the stimulus. -->
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+<style>
+  body { font-family: sans-serif; max-width: 500px; margin: 60px auto; padding: 0 20px; }
+  button { padding: 10px 20px; font-size: 16px; margin-top: 15px; cursor: pointer; }
+  #result { margin-top: 20px; padding: 15px; border-radius: 6px; font-weight: bold; white-space: pre-wrap; display: none; }
+  .pass { background: #d4edda; color: #155724; display: block !important; }
+  .fail { background: #f8d7da; color: #721c24; display: block !important; }
+  .pending { background: #fff3cd; color: #856404; display: block !important; }
+</style>
+</head>
+<body>
+  <h1>Turnstile test page</h1>
+  <p>Complete the challenge below, then click Submit.</p>
+  <form id="test-form">
+    <div id="widget"></div>
+    <br>
+    <button type="submit">Submit</button>
+  </form>
+  <div id="result"></div>
+
+  <script>
+    // Set to the URL of a Worker running worker.js (the dummy-secret verifier).
+    const WORKER_URL = "https://YOUR-WORKER.workers.dev";
+    const KEYS = { interactive: "3x00000000000000000000FF", pass: "1x00000000000000000000AA", fail: "2x00000000000000000000AB" };
+    const param = new URLSearchParams(location.search).get("key");
+    const condition = KEYS[param] ? param : "interactive";
+
+    // Read from the harness with: tab.js("JSON.stringify(window.__trial)")
+    const T = window.__trial = { condition, events: [] };
+    const log = (e, extra) => T.events.push({ e, t: Math.round(performance.now()), ...extra });
+    log("load");
+
+    // Clicks inside the Cloudflare iframe are cross-origin and invisible here; the token callback is the signal.
+    addEventListener("pointerdown", ev => log("pagePointerDown", { trusted: ev.isTrusted, x: ev.clientX, y: ev.clientY }), true);
+
+    (function render() {
+      if (!window.turnstile) return setTimeout(render, 50);
+      turnstile.render("#widget", {
+        sitekey: KEYS[condition],
+        callback: token => { T.token = token; log("token"); },
+        "error-callback": code => log("error", { code: String(code) }),
+        "expired-callback": () => log("expired")
+      });
+      log("rendered");
+    })();
+
+    document.getElementById("test-form").addEventListener("submit", async ev => {
+      ev.preventDefault();
+      const out = document.getElementById("result");
+      log("submit", { trusted: ev.isTrusted, hasToken: !!T.token });
+      if (!T.token) { out.className = "fail"; out.textContent = "No token found — complete the checkbox first."; return; }
+      out.className = "pending"; out.textContent = "Checking with Cloudflare...";
+      try {
+        const res = await fetch(WORKER_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: T.token }) });
+        const data = await res.json();
+        T.verify = data; log("verified", { success: !!data.success });
+        out.className = data.success ? "pass" : "fail";
+        out.textContent = (data.success ? "PASSED\n" : "FAILED\n") + JSON.stringify(data, null, 2);
+      } catch (err) {
+        log("verifyError", { message: String(err) });
+        out.className = "fail"; out.textContent = "Verification request failed.";
+      }
+    });
+  </script>
+</body>
+</html>
